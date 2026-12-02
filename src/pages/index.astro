@@ -1,0 +1,136 @@
+---
+import '../styles/deck.css';
+import { laminas } from '../laminas.mjs';
+
+const attrs = (e) => {
+  let css = `--d:${e.d ?? 0}ms;`, cls = e.k;
+  if (e.k === 'text') {
+    css += `left:${e.x}px;top:${e.y}px;width:${e.w}px;font-size:${e.size}px;color:var(--${e.color ?? 'ink'});text-align:${{ l: 'left', r: 'right', c: 'center' }[e.align ?? 'l']};`;
+    if (e.bold) css += 'font-weight:600;';
+    if (e.serif) cls += ' serif';
+    if (e.to) css += `--to:translate(${e.to.x - e.x}px,${e.to.y - e.y}px) scale(${e.to.s});--toc:var(--${e.to.color ?? e.color ?? 'ink'});`;
+  } else if (e.k === 'line') {
+    const dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+    css += `left:${e.x1}px;top:${e.y1 - e.w / 2}px;width:${Math.hypot(dx, dy)}px;height:${e.w}px;background:var(--${e.color ?? 'ink'});--a:${Math.atan2(dy, dx) * 180 / Math.PI}deg;`;
+    if (e.punta) cls += ' punta';
+  } else if (e.k === 'rect') {
+    css += `left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px;${e.hueco ? `border:2px solid var(--${e.color})` : `background:var(--${e.color})`};border-radius:${e.radio ?? 0}px;`;
+    cls += ` ${e.anim ?? 'fade'}`;
+  } else {
+    css += `left:${e.cx - e.r}px;top:${e.cy - e.r}px;width:${2 * e.r}px;height:${2 * e.r}px;` + (e.hueco ? `border:2px solid var(--${e.color ?? 'ink'});` : `background:var(--${e.color ?? 'ink'});`);
+  }
+  return { class: `el ${cls}`, style: css, 'data-step': e.step ?? 0, 'data-to': e.to?.k, 'data-hide': e.hide, 'data-count': e.count, 'data-go': e.go && JSON.stringify(e.go.map(([x, dur, del]) => [x - e.cx, dur, del])) };
+};
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Petra · Presentación final</title>
+  </head>
+  <body>
+    <main id="stage">
+      {laminas.map((s) => (
+        <section class="slide" id={s.id} data-steps={s.steps} data-who={s.who} data-note={s.note} data-seconds={s.seconds} data-backup={s.backup ? '1' : undefined}>
+          {s.els.map((e) => { const T = e.k !== 'text' ? 'i' : e.title ? 'h2' : 'p'; return <T {...attrs(e)}>{e.text}</T>; })}
+        </section>
+      ))}
+      <nav id="nav"><button type="button" id="prev" aria-label="Retroceder" tabindex="-1">&lt;</button><span id="num"></span><button type="button" id="next" aria-label="Avanzar" tabindex="-1">&gt;</button></nav>
+      <div id="bar"></div>
+    </main>
+    <aside id="notes" hidden></aside>
+    <script is:inline>
+      const stage = document.getElementById('stage');
+      const slides = [...document.querySelectorAll('.slide')];
+      const main = slides.filter((s) => !s.dataset.backup);
+      const notes = document.getElementById('notes');
+      const num = document.getElementById('num');
+      const bar = document.getElementById('bar');
+      let i = 0, k = 0, start = 0, raf = 0;
+
+      const fit = () => {
+        const z = Math.min(innerWidth / 1600, innerHeight / 900);
+        stage.style.transform = `translate(${(innerWidth - 1600 * z) / 2}px, ${(innerHeight - 900 * z) / 2}px) scale(${z})`;
+      };
+      const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+      function count(el) {
+        cancelAnimationFrame(raf);
+        const end = +el.dataset.count;
+        const show = (v) => (el.textContent = `${v.toFixed(1).replace('.', ',')} %`);
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return show(end);
+        const t0 = performance.now();
+        const tick = (t) => {
+          const p = Math.min(1, Math.max(0, (t - t0) / 1800));
+          show(end * (1 - (1 - p) ** 3));
+          if (p < 1) raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      }
+      // punto que recorre una línea
+      function go2(e) {
+        let x = 0;
+        e.getAnimations().forEach((a) => a.id === 'go' && a.cancel());
+        for (const [to, duration, delay] of JSON.parse(e.dataset.go)) {
+          e.animate([{ translate: `${x}px` }, { translate: `${to}px` }], { id: 'go', duration, delay, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'forwards' });
+          x = to;
+        }
+      }
+      function paintNotes() {
+        if (notes.hidden) return;
+        const s = slides[i];
+        const target = main.slice(0, main.indexOf(s) + 1).reduce((a, m) => a + +m.dataset.seconds, 0);
+        const now = start ? (Date.now() - start) / 1000 : 0;
+        notes.textContent = `${s.dataset.who} · ${mmss(now)}${s.dataset.backup ? '' : ` de ${mmss(target)} al terminar esta`}\n${s.dataset.note}`;
+      }
+      function paint() {
+        slides.forEach((s, j) => s.classList.toggle('active', j === i));
+        const s = slides[i];
+        slides.forEach((o) => o.querySelectorAll('.el').forEach((e) => {
+          const vis = o === s && +e.dataset.step <= k;
+          if (e.dataset.go && vis && !e.classList.contains('on')) go2(e);
+          e.classList.toggle('on', vis);
+          e.classList.toggle('moved', vis && !!e.dataset.to && k >= +e.dataset.to);
+          e.classList.toggle('gone', !!e.dataset.hide && k >= +e.dataset.hide);
+        }));
+        num.textContent = s.dataset.backup ? `R${i - main.length + 1}` : `${i + 1} / ${main.length}`;
+        bar.style.width = `${Math.min(1, (i + 1) / main.length) * 100}%`;
+        if (/^(http|file)/.test(location.protocol)) history.replaceState(null, '', `#${i + 1}`);
+        paintNotes();
+      }
+      function go(n, step) {
+        n = Math.max(0, Math.min(slides.length - 1, n));
+        const changed = n !== i;
+        i = n; k = step;
+        if (i > 0 && !start) start = Date.now();
+        paint();
+        const c = slides[i].querySelector('[data-count]');
+        if (changed && c) count(c);
+      }
+      const next = () => (k < +slides[i].dataset.steps ? go(i, k + 1) : i < slides.length - 1 && go(i + 1, 0));
+      const prev = () => (k > 0 ? go(i, k - 1) : i > 0 && go(i - 1, +slides[i - 1].dataset.steps));
+
+      addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const key = e.key;
+        if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(key)) next();
+        else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(key)) prev();
+        else if (key === 'Home') go(0, 0);
+        else if (key === 'End') go(main.length - 1, 0);
+        else if ((key === 'n' || key === 'N') && slides[i].dataset.note) { notes.hidden = !notes.hidden; paintNotes(); }
+        else if (key === 'r' || key === 'R') { start = Date.now(); paintNotes(); }
+        else if (key === 'f' || key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+        else return;
+        e.preventDefault();
+      });
+      stage.addEventListener('click', next);
+      for (const [id, f] of [['prev', prev], ['next', next]]) document.getElementById(id).addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); f(); });
+      addEventListener('resize', fit);
+      setInterval(paintNotes, 1000);
+      fit();
+      i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+      paint();
+    </script>
+  </body>
+</html>

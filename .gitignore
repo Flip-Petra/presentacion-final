@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.astro/
+.claude/
+.DS_Store
+# locales: guion, PPT y versiones exportadas
+notas.json
+ppt/
+referencia/
+PF_*

@@ -1,0 +1,13 @@
+{
+  "name": "presentacion-final",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && cp dist/index.html PF_Contreras_Fabrizio_Finizzio_Stefanie.html",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "7.4.13"
+  }
+}
